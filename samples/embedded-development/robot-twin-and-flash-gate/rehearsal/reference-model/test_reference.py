@@ -116,5 +116,22 @@ class Dataset(unittest.TestCase):
             self.assertEqual(p["impulse_n_s"] < 0, p["direction"] == "front")
 
 
+class Estimate(unittest.TestCase):
+    def test_the_estimate_from_the_trace_is_within_5_percent_of_the_push(self):
+        """[VP §4]: twin/fidelity's estimate against the answer key, which the fidelity check never reads."""
+        sys.path.insert(0, str(SAMPLE / "twin" / "fidelity"))
+        import fidelity as fd
+        facts = fd.load_facts()
+        episodes, side, _ = fd.read_dataset(DATASET, ref.sha256(DATASET / "manifest.json"))
+        key = {p["episode_index"]: p for p in json.loads(KEY.read_text())["pushes"]}
+        for ep in episodes:
+            est = fd.estimate_push(ep, side["calibration"]["balance_angle_deg"], facts)
+            true = key[ep["index"]]
+            self.assertEqual(est["direction"], true["direction"])
+            self.assertLessEqual(abs(est["impulse_n_s"] / true["impulse_n_s"] - 1), 0.05, ep["index"])
+            self.assertLessEqual(abs(est["start_s"] - true["applied"]["start_s"]), 0.005, ep["index"])
+            self.assertLessEqual(abs(est["duration_s"] - true["applied"]["duration_s"]), 0.005, ep["index"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

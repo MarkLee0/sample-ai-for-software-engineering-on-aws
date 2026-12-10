@@ -17,7 +17,8 @@ and their limits from [`limits.json`](limits.json), and judge the project's comm
 | `size.sh` | Flash (the larger of the ELF's stored bytes and the `.bin`) and RAM (every writable, copied or reserved segment, stack included) of the image `build.sh` produced for the same commit, within 90 % of 184 KiB and 64 KiB (TR §3.1, RB1-NOTES §3.5) | — |
 | `trace.sh` | The requirement, the push tests and the fact files frozen, with nothing left *to be set* (TR §4.2); every acceptance criterion cites a fact entry, and every setting and threshold of the push tests is a reference to one; every `#define` in `src/limits.h` names its fact or says "design choice" (TR §1.6); every hazard is verified by a check that exists or a gate of the scenario page | — |
 | `sbom.sh` | The SPDX 2.3 bills of materials of the controller and the bootloader images: each describes its image by SHA-256 and SHA-1, lists every component of `reference-project/dependencies.yaml` with its version and licence, and explains each `LicenseRef-` with the list's text; every input the controller's link map shows in the image belongs to a listed component | — |
-| `fidelity.sh`, `twin.sh` | The twin's error on the recorded pushes, and the frozen push tests in the twin: BLOCKED until build plan item 3 adds the twin | simulation |
+| `fidelity.sh` | The twin's error on the frozen recorded pushes (`twin/data/recorded-pushes/`): each push estimated from the start of its trace without the twin, replayed in the twin with the firmware the robot ran, and compared in peak tilt, time to recover and the verdict on AC-1 to AC-5 against the thresholds of the verification plan ([`twin/verification-plan.md`](../twin/verification-plan.md) §4, §5); BLOCKED when the dataset's manifest is not the frozen one, the firmware is not the robot's or a push cannot be estimated | simulation |
+| `twin.sh` | The frozen push tests in the twin with the candidate's host build in the loop: every seed of every test point meets AC-1 to AC-5 at its fraction of PUSH-RATED; BLOCKED until `fidelity.sh` passed on the same twin version, while PUSH-RATED is not set, or when the library is not the build its record names | simulation |
 
 ## Running
 
@@ -36,6 +37,29 @@ checks/sbom.sh   --project <project> --results <results>     # needs a passing b
 Each source check copies the committed tree (`git archive HEAD`) to `<results>/work/` and builds there; nothing is
 written into the project. `build.sh` empties `<results>/artifacts/` first. `--local` judges uncommitted changes, for
 iterating; the result is marked `local`.
+
+`fidelity.sh` and `twin.sh` need MuJoCo, so they run in the twin's environment, not the build environment: the twin's
+image (`twin/tools/Dockerfile`) with PyArrow added for the recorded pushes (`twin/fidelity/Dockerfile`). They judge
+builds, not a git tree: `--run` is a build directory with `candidate.json` (the build record, with the SHA-256 of
+`build-host/librb1_fil.so`) and that library, as `rehearsal/seed-checks/make-candidates.sh` writes them. The sample is
+mounted read-only; the builds and the results are mounted from outside it:
+
+```bash
+docker build -t rb1-twin twin/tools/
+docker build -t rb1-twin-fidelity twin/fidelity/
+RUN=$HOME/rb1-twin-run    # the builds in $RUN/candidates, the results in $RUN/results
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/sample:ro -v "$RUN":/run-out -w /sample rb1-twin-fidelity \
+  checks/fidelity.sh --run /run-out/candidates/baseline --results /run-out/results
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/sample:ro -v "$RUN":/run-out -w /sample rb1-twin-fidelity \
+  checks/twin.sh --run /run-out/candidates/travel-term --results /run-out/results   # reads results/fidelity.json
+```
+
+`fidelity.sh --run` is the release firmware the robot ran when it was recorded (`baseline`; the dataset's
+`rb1-recording.json` names its source commit and controller image, and a build of another firmware is BLOCKED).
+`--dataset` defaults to `twin/data/recorded-pushes`; any other folder is judged only if its manifest has the SHA-256 of
+`limits.json`. `twin.sh` reads the `fidelity.json` of the same `--results` folder and is BLOCKED unless it is a PASS
+for the current twin version. How the `build` server hands its builds to these checks is build plan item 6; on a Mac
+outside a container the library is `librb1_fil.dylib`, which these two checks do not look for.
 
 ## Verdict rules
 
@@ -76,6 +100,7 @@ fact entry still has a value *to be set*.
 python3 checks/test/test_checks.py          # Python 3, git and PyYAML
 checks/examples/run-examples.sh <scratch>   # in the build environment: every check on the reference project, and
                                             # each with a seeded fault that it must catch
+checks/examples/run-examples.sh --twin <candidates> <scratch>   # in the twin's environment: fidelity.sh and twin.sh
 ```
 
 `run-examples.sh` runs each check on the reference project as it is, then on copies with one fault seeded each: for
@@ -83,13 +108,18 @@ checks/examples/run-examples.sh <scratch>   # in the build environment: every ch
 without the team's flags; for `static.sh` a suppression without its check and reason; for `unit.sh` a loosened guard
 and tests linked to the firmware without sanitizers; for `size.sh` an image and a RAM buffer over the limit; for
 `trace.sh` a limit without its fact; for `sbom.sh` a library linked without being listed. It prints the verdicts it
-got against those it expected.
+got against those it expected. With `--twin`, on copies of the sample's checks, knowledge and twin and with the
+candidates of `rehearsal/seed-checks/make-candidates.sh`: `fidelity.sh` on the frozen recordings, with MOTOR-STALL 30 %
+higher in the copy's fact entries (the twin is changed, the recordings are not), with a recorded file changed and with a
+firmware the robot did not run; `twin.sh` without a fidelity result, while PUSH-RATED is not set, and with a copy of the
+fact entries that sets it to 0.45 N·s, for `travel-term` and `capped-recovery` (BLOCKED while `fidelity.sh` fails).
 
 ## What the checks cannot see
 
 Whether a test fails before its fix, whether a changed function of the guard or the controller has its own unit test
-(TR §4.4), and whether a change is the right one; and, until build plan items 3 and 4, anything about the twin and the
-bench. Those stay with the reviewer and with the gates of the scenario page.
+(TR §4.4), and whether a change is the right one; and, until build plan item 4, anything about the bench. The twin's
+checks see the twin's error only on synthetic recordings (`twin/verification-plan.md` §2, §6). Those stay with the
+reviewer and with the gates of the scenario page.
 
 The checks use Python 3's standard library with PyYAML, git, CMake, Ninja, the host GCC, the Arm GNU toolchain, cppcheck
 (GPL-3.0-or-later) and clang-tidy (Apache-2.0 with LLVM exception), all from the build environment. They are run as
