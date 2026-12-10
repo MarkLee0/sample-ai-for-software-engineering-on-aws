@@ -24,7 +24,7 @@ import pyarrow.parquet as pq
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference as ref  # noqa: E402
 
-SEED = 20261210                                  # design choice: the generator's one seed
+SEED = 73190421                                  # design choice: the generator's one seed
 LEVELS = [0.35, 0.40, 0.45, 0.50, 0.55, 0.60]    # [VP §6]: PUSH-RATED's range in steps of 0.05 N*s
 DIRECTIONS = {"front": -1.0, "back": 1.0}        # "from the front" pushes toward -x, as in the twin [VP §6]
 JITTER_N_S, DURATION_S, POINT_M, ONSET_S = 0.010, (0.040, 0.060), 0.005, (0.8, 1.2)
