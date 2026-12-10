@@ -49,6 +49,17 @@ Other design choices, which are not differences the plan relies on:
 angle grows with a time constant of 65.3 ms, against about 66 ms in the notes [RB1-NOTES p.2 §1.3]
 (`test_reference.py`). With the static friction in, the wheels stick to the body near balance and it is about 140 ms.
 
+## After the twin's fix round
+
+"What the twin leaves out and this model has" describes the twin of the first comparison. #74's fix round, after it,
+gave the twin the motor driver's deadband, derived from the PWM fact entry, and a wheel hinge friction identified from
+a stand characterisation; IMU latency is still only here. That characterisation is recorded on this model by
+`characterize.py` (the robot on its stand, the body fixed, the wheels off the floor; break-away ramps and coast-downs,
+no push and no firmware; it prints only the files it writes) into `twin/data/characterization/`, and
+`test_characterize.py` regenerates it byte for byte. `generate.py` now uses seed 73190421 for the validation set and
+puts the robot on its stand again when the firmware does not start balancing; `answer-key-diagnostic.json` is the
+answer key of the first dataset, seed 20261210, now a diagnostic set (`twin/verification-plan.md` §8).
+
 ## Run
 
 From `samples/embedded-development/robot-twin-and-flash-gate`, with the candidates built as in
