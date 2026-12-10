@@ -211,3 +211,11 @@ with the twin. The record of the first dataset, now the diagnostic set, is in §
    `twin/data/recorded-pushes/` and is frozen in §7 before any comparison with the twin. This time the generator's
    printed output goes to a log that is not read until the comparison has run; only the manifest's SHA-256 is taken
    from it. After the comparison neither the twin nor the thresholds change.
+4. **A push that does not start is tried again.** The first attempt to generate the set of deviation 3 stopped at
+   its first push, before anything was written: the release firmware did not start balancing (it stayed idle). That
+   push's draws put the robot on its stand at a lean of 30.02°, and the firmware counts the robot as on its stand only
+   while its tilt estimate stays within 30° to 35° for 0.5 s (`reference-project/src/limits.h`, STAND_MIN_Q16 to
+   STAND_MAX_Q16), so with the IMU's noise it never did. No push happened and no outcome was seen. As a person would,
+   the generator now puts the robot on its stand again at a lean drawn anew from STAND-TILT (from a generator of its
+   own, so no other draw moves) and tries again, up to three times per push; the answer key lists every failed start.
+   The seed and the design of §6 are unchanged.

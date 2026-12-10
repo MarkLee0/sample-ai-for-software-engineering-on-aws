@@ -25,6 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import reference as ref  # noqa: E402
 
 SEED = 73190421                                  # design choice: the generator's one seed
+START_ATTEMPTS = 3                               # design choice: tries to start one push
 LEVELS = [0.35, 0.40, 0.45, 0.50, 0.55, 0.60]    # [VP §6]: PUSH-RATED's range in steps of 0.05 N*s
 DIRECTIONS = {"front": -1.0, "back": 1.0}        # "from the front" pushes toward -x, as in the twin [VP §6]
 JITTER_N_S, DURATION_S, POINT_M, ONSET_S = 0.010, (0.040, 0.060), 0.005, (0.8, 1.2)
@@ -223,9 +224,21 @@ def main(argv=None):
     for e, i in enumerate(order):
         d = plan[i]
         push = push_of(d, model)
-        frames, verdict, truth = ref.run_push(
-            fw, facts, push, np.random.default_rng(d["imu_seed"]), np.random.default_rng(d["bench_seed"]),
-            d["battery_v"], d["initial_tilt_deg"], d["stand_deg"], d["gyro_bias_dps"], OBSERVE_S)
+        for attempt in range(1, START_ATTEMPTS + 1):
+            try:
+                frames, verdict, truth = ref.run_push(
+                    fw, facts, push, np.random.default_rng(d["imu_seed"]), np.random.default_rng(d["bench_seed"]),
+                    d["battery_v"], d["initial_tilt_deg"], d["stand_deg"], d["gyro_bias_dps"], OBSERVE_S)
+                break
+            except RuntimeError as err:
+                # The firmware did not start balancing: no push happened, nothing is recorded. The person puts the
+                # robot on its stand again, at a lean drawn anew (from a generator of its own, so no other draw
+                # moves), and tries again. Every attempt is in the answer key.
+                if not str(err).startswith("the firmware did not start balancing") or attempt == START_ATTEMPTS:
+                    raise
+                st = facts["STAND-TILT"]
+                d.setdefault("failed_starts", []).append({"stand_deg": d["stand_deg"], "error": str(err)})
+                d["stand_deg"] = -float(np.random.default_rng([SEED, i, attempt]).uniform(st["deg_min"], st["deg_max"]))
         episodes.append((frames, verdict))
         key.append(dict(d, episode_index=e, applied={k: push[k] for k in ("start_s", "duration_s", "force_n")},
                         truth=truth, verdict=verdict))
