@@ -22,12 +22,19 @@ TEST(Concurrency, DecodingAndGetAtTheSameTime) {
     vstatd_test::MemorySink sink;
     LogWriter log(sink);
     const auto table = std::make_unique<SignalTable>();
-    std::atomic<bool> done{false};
+    // Decoding and GET interleave on every run: the decoding thread decodes a frame, the GET loop then answers a GET,
+    // and the next frame waits for that answer.
+    constexpr int kRounds = 20;
+    std::atomic<int> gets{0};
+    std::atomic<int> decoded{0};
 
-    std::thread decoding([&table, &done]() {
+    std::thread decoding([&table, &gets, &decoded]() {
         FrameDecoder decoder;
         Record record;
-        for (int i = 0; i < 2000; ++i) {
+        for (int i = 0; i < kRounds; ++i) {
+            while (gets.load(std::memory_order_relaxed) < i) {
+                std::this_thread::yield();
+            }
             const std::string line = "F " + std::to_string(i) + " 101 8 " + (i % 2 == 0 ? "C409" : "1027") + "000000000000";
             ASSERT_TRUE(decoder.accept(line.data(), line.size(), record));
             Reading r;
@@ -36,8 +43,8 @@ TEST(Concurrency, DecodingAndGetAtTheSameTime) {
             r.verdict = Verdict::kValue;
             r.text = i % 2 == 0 ? "25.00" : "100.00";
             table->update(kSignals[2].path, r);
+            decoded.store(i + 1, std::memory_order_relaxed);
         }
-        done.store(true);
     });
 
     int fds[2] = {-1, -1};
@@ -46,8 +53,12 @@ TEST(Concurrency, DecodingAndGetAtTheSameTime) {
     const PublishedTable published{};
     std::size_t answers = 0;
     std::string buffer;
-    while (!done.load() || answers < 10) {
+    for (int i = 0; i < kRounds; ++i) {
+        while (decoded.load(std::memory_order_relaxed) <= i && !::testing::Test::HasFailure()) {
+            std::this_thread::yield();
+        }
         session.parse_line("GET Vehicle.Speed", RequestContext{*table, published, SessionClock::now()});
+        gets.store(i + 1, std::memory_order_relaxed);
         ASSERT_TRUE(session.flush());
         const auto lines = vstatd_test::read_until(fds[1], buffer, [](const std::string&) { return true; },
                                                    std::chrono::milliseconds(100));
